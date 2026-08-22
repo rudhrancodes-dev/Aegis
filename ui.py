@@ -1,7 +1,7 @@
 import tkinter as tk
 import subprocess
 from datetime import datetime
-from main import run_detection
+from main import build_detector, run_detection
 
 BG      = "#0a0a0f"
 NEON    = "#00f0ff"
@@ -19,13 +19,11 @@ job = None
 def beep():
     subprocess.Popen(["afplay", "/System/Library/Sounds/Basso.aiff"])
 
-def append_log(status, ip):
+def append_log(text, is_threat):
     ts = datetime.now().strftime("%H:%M:%S")
-    is_threat = status == "ALERT"
     tag = "alert" if is_threat else "normal"
-    msg = f"  [{ts}] {status} → {'Suspicious traffic detected' if is_threat else f'IP {ip}'}\n"
     log.config(state=tk.NORMAL)
-    log.insert(tk.END, msg, tag)
+    log.insert(tk.END, f"  [{ts}] {text}\n", tag)
     log.see(tk.END)
     log.config(state=tk.DISABLED)
     status_label.config(
@@ -38,8 +36,13 @@ def append_log(status, ip):
 def tick():
     global job
     if monitoring:
-        status, ip = run_detection()
-        append_log(status, ip)
+        results = run_detection(detector, n_samples=20)
+        alerts = [r for r in results if r["status"] == "ALERT"]
+        for r in alerts:
+            seen = "  (repeat)" if r["seen_before"] else ""
+            append_log(f"ALERT  \u2192 IP {r['ip']}  score {r['score']:.3f}{seen}", True)
+        if not alerts:
+            append_log(f"NORMAL \u2192 {len(results)} packets clean", False)
         job = root.after(1000, tick)
 
 def toggle():
@@ -58,6 +61,8 @@ def on_enter(e): btn.config(bg="#003a45")
 def on_leave(e): btn.config(bg=BTN_BG)
 
 if __name__ == "__main__":
+    detector = build_detector()
+
     root = tk.Tk()
     root.title("AEGIS")
     root.configure(bg=BG)
